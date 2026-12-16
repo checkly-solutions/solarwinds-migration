@@ -96,7 +96,9 @@ export interface SwoNotificationService {
     emailAddress?: string;
     url?: string;
     integrationKey?: string;
+    serviceKey?: string;
     apiKey?: string;
+    region?: string;
     channel?: string;
     [extraKey: string]: unknown;
   };
@@ -214,10 +216,18 @@ export interface NormalizedExportFile {
 export interface AlertChannelSpec {
   varName: string;
   logicalId: string;
-  kind: 'email' | 'sms' | 'slack' | 'pagerduty' | 'opsgenie' | 'msteams' | 'webhook';
+  kind: 'email' | 'sms' | 'slack' | 'pagerduty' | 'opsgenie' | 'msteams' | 'incidentio' | 'webhook';
   address?: string;
   phoneNumber?: string;
   url?: string;
+  /** PagerDuty integration/service key. */
+  serviceKey?: string;
+  /** Opsgenie or Incident.io API key. */
+  apiKey?: string;
+  /** Opsgenie region: 'US' or 'EU'. Defaults to 'US' when unknown. */
+  region?: 'US' | 'EU';
+  /** Opsgenie priority: P1..P5. Defaults to 'P3' when unknown. */
+  priority?: 'P1' | 'P2' | 'P3' | 'P4' | 'P5';
   sourceId: string;
   sourceName?: string;
   entityIds: string[];

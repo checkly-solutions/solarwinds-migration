@@ -50,10 +50,13 @@ npm run migrate:all
 |---|---|
 | Email | `EmailAlertChannel` |
 | Slack | `SlackAlertChannel` |
-| PagerDuty | `WebhookAlertChannel` (TODO: switch to `PagerdutyAlertChannel` when the account has the plugin enabled) |
-| OpsGenie / MS Teams / generic Webhook | `WebhookAlertChannel` |
+| PagerDuty | `PagerdutyAlertChannel` (serviceKey pulled from SWO config) |
+| OpsGenie | `OpsgenieAlertChannel` (apiKey + region; priority defaults to `P3`) |
+| MS Teams | `MSTeamsAlertChannel` |
+| Incident.io | `IncidentioAlertChannel` |
+| Generic Webhook | `WebhookAlertChannel` |
 
-Services without a resolvable URL are emitted as placeholder `WebhookAlertChannel` constructs so the generated project typechecks on first run. The migration report flags each one.
+Services that are missing a required field in SWO (service key for PagerDuty, API key for Opsgenie / Incident.io, webhook URL for Slack / MS Teams / Incident.io / generic webhook) are emitted with a `TODO_*` placeholder value and a comment so the generated project typechecks on first run. Every placeholder is flagged in the migration report.
 
 ## Runtime audit against Checkly's live construct list
 

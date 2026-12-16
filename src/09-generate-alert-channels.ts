@@ -47,8 +47,16 @@ function classify(service: SwoNotificationService): AlertChannelSpec['kind'] {
   if (t.includes('pagerduty') || t.includes('pager-duty')) return 'pagerduty';
   if (t.includes('opsgenie')) return 'opsgenie';
   if (t.includes('teams') || t.includes('msteams')) return 'msteams';
+  if (t.includes('incident.io') || t.includes('incidentio') || t.includes('incident-io')) return 'incidentio';
   if (t.includes('sms')) return 'sms';
   return 'webhook';
+}
+
+function normalizeRegion(raw: unknown): 'US' | 'EU' | undefined {
+  const r = String(raw ?? '').toLowerCase();
+  if (r === 'eu' || r.includes('europe')) return 'EU';
+  if (r === 'us' || r.includes('america')) return 'US';
+  return undefined;
 }
 
 export function buildAlertPlan(inputs: {
@@ -76,9 +84,36 @@ export function buildAlertPlan(inputs: {
     if (existing) return existing.varName;
     const kind = classify(service);
     const cfg = service.configuration ?? {};
-    const placeholder = kind === 'webhook' && !cfg.url;
-    const warnings: string[] = [];
-    if (placeholder) warnings.push(`Service ${service.name ?? service.id} has no URL — emitted as placeholder webhook; fill in before deploying.`);
+    const serviceWarnings: string[] = [];
+
+    // PagerDuty: SWO may expose the integration key under several names.
+    const serviceKey =
+      kind === 'pagerduty'
+        ? (cfg.serviceKey ?? cfg.integrationKey ?? cfg.apiKey ?? undefined)
+        : undefined;
+    // Opsgenie / Incident.io: apiKey. (SWO's Opsgenie service exposes this,
+    // but tiers differ; emit a TODO comment if missing.)
+    const apiKey =
+      kind === 'opsgenie' || kind === 'incidentio' ? cfg.apiKey ?? undefined : undefined;
+    const region = kind === 'opsgenie' ? normalizeRegion(cfg.region) : undefined;
+    const needsUrl = kind === 'webhook' || kind === 'slack' || kind === 'msteams' || kind === 'incidentio';
+    const missingUrl = needsUrl && !cfg.url;
+    const missingKey =
+      (kind === 'pagerduty' && !serviceKey) ||
+      ((kind === 'opsgenie' || kind === 'incidentio') && !apiKey);
+    const placeholder = missingUrl || missingKey;
+
+    if (missingUrl) {
+      serviceWarnings.push(
+        `Service ${service.name ?? service.id}: no URL in SWO configuration; fill in before deploying.`,
+      );
+    }
+    if (missingKey) {
+      serviceWarnings.push(
+        `Service ${service.name ?? service.id}: no ${kind === 'pagerduty' ? 'service key' : 'API key'} in SWO configuration; fill in before deploying.`,
+      );
+    }
+
     const varName = ensureUniqueVar(`${kind}_${service.name ?? service.id}`);
     const spec: AlertChannelSpec = {
       varName,
@@ -86,11 +121,15 @@ export function buildAlertPlan(inputs: {
       kind,
       address: kind === 'email' ? cfg.emailAddress : undefined,
       url: cfg.url,
+      serviceKey,
+      apiKey,
+      region,
+      priority: kind === 'opsgenie' ? 'P3' : undefined,
       sourceId: service.id,
       sourceName: service.name,
       entityIds: [],
       placeholder,
-      warnings,
+      warnings: serviceWarnings,
     };
     channels.set(key, spec);
     return varName;
@@ -126,6 +165,7 @@ export function renderAlertChannelsTs(plan: AlertPlan): string {
   const imports = new Set<string>();
   const decls: string[] = [];
   for (const ch of plan.channels) {
+    const sourceLabel = escapeString(ch.sourceName ?? ch.varName);
     switch (ch.kind) {
       case 'email':
         imports.add('EmailAlertChannel');
@@ -159,13 +199,64 @@ export function renderAlertChannelsTs(plan: AlertPlan): string {
 });`,
         );
         break;
+      case 'pagerduty':
+        imports.add('PagerdutyAlertChannel');
+        decls.push(
+          `export const ${ch.varName} = new PagerdutyAlertChannel("${ch.logicalId}", {
+  // PagerDuty integration ported from SWO: ${sourceLabel}
+  ${ch.serviceKey ? '' : '// TODO: fill in the PagerDuty service key (install the Checkly PagerDuty integration to obtain it).\n  '}serviceKey: "${escapeString(ch.serviceKey ?? 'TODO_PAGERDUTY_SERVICE_KEY')}",
+  serviceName: "${sourceLabel}",
+  sendRecovery: true,
+  sendFailure: true,
+});`,
+        );
+        break;
+      case 'opsgenie':
+        imports.add('OpsgenieAlertChannel');
+        decls.push(
+          `export const ${ch.varName} = new OpsgenieAlertChannel("${ch.logicalId}", {
+  // Opsgenie integration ported from SWO: ${sourceLabel}
+  name: "${sourceLabel}",
+  ${ch.apiKey ? '' : '// TODO: fill in the Opsgenie API key.\n  '}apiKey: "${escapeString(ch.apiKey ?? 'TODO_OPSGENIE_API_KEY')}",
+  region: "${ch.region ?? 'US'}",
+  priority: "${ch.priority ?? 'P3'}",
+  sendRecovery: true,
+  sendFailure: true,
+});`,
+        );
+        break;
+      case 'msteams':
+        imports.add('MSTeamsAlertChannel');
+        decls.push(
+          `export const ${ch.varName} = new MSTeamsAlertChannel("${ch.logicalId}", {
+  // MS Teams integration ported from SWO: ${sourceLabel}
+  name: "${sourceLabel}",
+  ${ch.url ? '' : '// TODO: fill in the MS Teams webhook URL.\n  '}url: "${escapeString(ch.url ?? 'https://outlook.office.com/webhook/TODO')}",
+  sendRecovery: true,
+  sendFailure: true,
+});`,
+        );
+        break;
+      case 'incidentio':
+        imports.add('IncidentioAlertChannel');
+        decls.push(
+          `export const ${ch.varName} = new IncidentioAlertChannel("${ch.logicalId}", {
+  // Incident.io integration ported from SWO: ${sourceLabel}
+  name: "${sourceLabel}",
+  ${ch.url ? '' : '// TODO: fill in the Incident.io webhook URL.\n  '}url: "${escapeString(ch.url ?? 'https://api.incident.io/v2/alert_events/http/TODO')}",
+  ${ch.apiKey ? '' : '// TODO: fill in the Incident.io API key.\n  '}apiKey: "${escapeString(ch.apiKey ?? 'TODO_INCIDENTIO_API_KEY')}",
+  sendRecovery: true,
+  sendFailure: true,
+});`,
+        );
+        break;
       default:
         imports.add('WebhookAlertChannel');
         decls.push(
           `export const ${ch.varName} = new WebhookAlertChannel("${ch.logicalId}", {
-  // ${ch.kind.toUpperCase()} integration from SWO ${ch.sourceName ?? ch.sourceId}
+  // Webhook integration from SWO: ${sourceLabel}
   // ${ch.placeholder ? 'TODO: fill in the real webhook URL before deploying.' : 'Verify the webhook URL matches the Checkly payload shape.'}
-  name: "${escapeString(ch.sourceName ?? ch.varName)}",
+  name: "${sourceLabel}",
   url: new URL("${escapeString(ch.url ?? 'https://example.com/webhook/TODO')}"),
   method: "POST",
   sendRecovery: true,

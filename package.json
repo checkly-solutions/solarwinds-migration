@@ -1,0 +1,41 @@
+{
+  "name": "solarwinds-observability-migration",
+  "version": "0.1.0",
+  "description": "Export SolarWinds Observability SaaS entities (Websites, URIs, API Monitors, Synthetic Transactions) and convert them to deploy-ready Checkly CLI TypeScript constructs.",
+  "type": "module",
+  "main": "src/01-initial-swo-export.ts",
+  "scripts": {
+    "export": "node --import jiti/register src/01-initial-swo-export.ts",
+    "convert:api": "node --import jiti/register src/02-convert-swo-api-to-json.ts",
+    "filter": "node --import jiti/register src/03-filter-from-api-json.ts",
+    "generate:uri": "node --import jiti/register src/04-generate-uri-check-constructs.ts",
+    "generate:website": "node --import jiti/register src/04b-generate-website-check-constructs.ts",
+    "generate:api-monitor": "node --import jiti/register src/04c-generate-api-monitor-check-constructs.ts",
+    "generate:synthetic": "node --import jiti/register src/04d-generate-synthetic-transaction-constructs.ts",
+    "generate:alerts": "node --import jiti/register src/09-generate-alert-channels.ts",
+    "generate:report": "node --import jiti/register src/10-generate-migration-report.ts",
+    "migrate:api": "npm run convert:api && npm run generate:uri && npm run generate:website && npm run generate:api-monitor && npm run generate:synthetic",
+    "migrate:all": "npm run export && npm run filter && npm run migrate:api && npm run generate:alerts && npm run generate:report"
+  },
+  "keywords": [
+    "solarwinds",
+    "swo",
+    "observability",
+    "checkly",
+    "synthetics",
+    "migration"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "checkly": "^8.15.0",
+    "jiti": "^2.6.1",
+    "typescript": "^5.9.3"
+  }
+}
